@@ -1,0 +1,9 @@
+# WebSentinel backend - runtime dependencies (pinned, verified on Python 3.14.6)
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+SQLAlchemy==2.1.10
+pydantic==2.14.4
+pydantic-settings==2.16.4
+PyJWT==2.15.1
+pwdlib[argon2]==0.4.2
+email-validator==2.4.0

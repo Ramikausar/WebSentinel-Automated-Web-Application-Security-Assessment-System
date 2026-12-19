@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+/*
+ * WebSentinel design tokens
+ * Professional enterprise light theme: white surfaces, subtle grey canvas,
+ * navy/slate typography, restrained blue primary actions, thin borders.
+ */
+@theme {
+  --font-sans: "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial,
+    sans-serif;
+  --color-canvas: #f3f4f6;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-canvas text-slate-900;
+  }
+
+  ::selection {
+    @apply bg-blue-100 text-blue-900;
+  }
+}

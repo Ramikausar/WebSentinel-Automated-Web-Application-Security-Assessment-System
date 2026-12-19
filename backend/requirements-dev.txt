@@ -1,0 +1,5 @@
+# WebSentinel backend - development & test dependencies
+-r requirements.txt
+pytest==9.2.0
+# Starlette's TestClient uses httpx2 (plain httpx is deprecated for this purpose)
+httpx2==2.18.1
