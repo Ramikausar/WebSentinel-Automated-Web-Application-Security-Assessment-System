@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import auth, health
+from app.api.v1 import auth, dashboard, health
 from app.core.config import DEV_SECRET_KEY, Settings, get_settings
 from app.core.database import engine
 from app.core.logging_config import configure_logging
@@ -74,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.include_router(health.router, prefix=settings.api_v1_prefix)
     application.include_router(auth.router, prefix=settings.api_v1_prefix)
+    application.include_router(dashboard.router, prefix=settings.api_v1_prefix)
 
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

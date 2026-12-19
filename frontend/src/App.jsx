@@ -4,8 +4,8 @@ import GuestRoute from './components/GuestRoute'
 import ProtectedRoute from './components/ProtectedRoute'
 import AppShell from './components/layout/AppShell'
 import { AuthProvider } from './context/AuthContext'
+import DashboardPage from './pages/DashboardPage'
 import LoginPage from './pages/LoginPage'
-import OverviewPage from './pages/OverviewPage'
 import RegisterPage from './pages/RegisterPage'
 
 export default function App() {
@@ -22,7 +22,7 @@ export default function App() {
           {/* Authenticated application shell */}
           <Route element={<ProtectedRoute />}>
             <Route element={<AppShell />}>
-              <Route index element={<OverviewPage />} />
+              <Route index element={<DashboardPage />} />
             </Route>
           </Route>
 

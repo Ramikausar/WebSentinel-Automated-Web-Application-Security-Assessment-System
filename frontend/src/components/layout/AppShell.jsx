@@ -7,7 +7,7 @@ import ConfirmDialog from '../ui/ConfirmDialog'
 import Logo from '../ui/Logo'
 
 // Only implemented destinations are listed. New entries are added as modules land.
-const NAV_ITEMS = [{ to: '/', label: 'Overview', icon: LayoutDashboard, end: true }]
+const NAV_ITEMS = [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }]
 
 function getInitials(name = '') {
   const parts = name.trim().split(/\s+/).filter(Boolean)

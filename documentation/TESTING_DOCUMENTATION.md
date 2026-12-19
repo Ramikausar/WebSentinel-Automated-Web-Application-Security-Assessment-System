@@ -1,6 +1,6 @@
 # WebSentinel — Testing Documentation
 
-> **Current status (2026-12-19):** Phase 1 – Module 1 (backend + frontend authentication) has been tested. **50 backend tests executed, 50 passed**; desktop browser UI flows verified manually; frontend production build succeeded. Tests for later modules remain `Planned`.
+> **Current status (2026-12-19):** Phase 1 – Module 1 (authentication) and the **Dashboard foundation** (schema tables + `/api/v1/dashboard/summary` + dashboard UI) have been tested. **63 backend tests executed, 63 passed**; desktop browser UI flows verified manually for both steps; frontend production build succeeded. Tests for later modules remain `Planned`.
 
 ---
 
@@ -32,8 +32,8 @@
 | Git | 2.55.0.windows.3 |
 | Docker | 29.6.2 (client + server), Compose v5.3.1 — daemon **running** as of 2026-12-19 |
 | Existing containers (not part of this project) | `jenkins-server` (`:8081`), `wordpress-app` (`:8080`), `wordpress-db` — left untouched |
-| Backend URL | `http://127.0.0.1:8000` — **running and verified** during Module 1 testing |
-| Frontend URL | `http://localhost:5173` — **running and verified** during Module 1 testing |
+| Backend URL | `http://127.0.0.1:8000` — **running and verified** during Phase 1 (Module 1 and dashboard foundation) testing |
+| Frontend URL | `http://localhost:5173` — **running and verified** during Phase 1 (Module 1 and dashboard foundation) testing |
 | Automated test DB | Temporary SQLite file per pytest session in the OS temp folder (`wesentinel_test_*`); schema dropped between tests and directory removed at session end. Never touches `backend/data`. |
 | Development DB | `backend/data/wesentinel.db` (gitignored; created automatically on backend startup) |
 | Primary lab target | OWASP Juice Shop — planned `http://localhost:3000` |
@@ -129,8 +129,10 @@ Additional unit tests executed in `tests/test_security.py`: Argon2id hash format
 | ID | Module | Type | Description | Expected result | Status |
 |---|---|---|---|---|---|
 | RSK-01 | M10 | Unit | Every rule ID maps to severity, confidence rule, category, impact, remediation | Complete mapping; unknown IDs rejected in tests | Planned |
-| DASH-01 | M11 | API | Dashboard totals equal SQL counts of real rows across scans/findings | Exact match with seeded test data | Planned |
-| DASH-02 | M11 | Integration | New user dashboard shows zeros/empty states (no fake data) | Zero values + empty state UI | Planned |
+| DASH-01 | M11 | API | Dashboard totals equal SQL counts of real rows across scans/findings | Exact match with seeded test data (6 scans across all statuses, 3 URLs, 8 findings incl. 1 false positive → 5 active totals; severity 1/2/1/0/1; live counts in recent scans) | **Passed** |
+| DASH-02 | M11 | Integration | New user dashboard shows zeros/empty states (no fake data) | API returns all zeros and empty lists; dashboard UI renders zeros + "No scans yet"/"No findings recorded yet" empty states | **Passed** |
+| DASH-03 | M11 | Security | Dashboard requires authentication and isolates users | Missing/invalid token → `401`; user B's scans/URLs/findings never appear in user A's or a fresh user's summary | **Passed** |
+| DB-01 | Foundation | Unit/DB | Five tables created; `discovered_urls` unique per `(scan_id, normalized_url)`; FK cascades and SET NULL | All tables present; duplicate URL per scan raises `IntegrityError`; deleting user cascades scans/URLs/findings/events; deleting URL nulls `findings.url_id` | **Passed** |
 | RPT-01 | M13 | API | HTML report contains target, date, duration, config, summary, findings, evidence, remediation, methodology, limitations | All sections present, valid HTML | Planned |
 | RPT-02 | M13 | API | PDF report generated via ReportLab | `200`, `application/pdf`, starts with `%PDF`, non-empty pages | Planned |
 | RPT-03 | M13 | Security | Report for another user's scan / non-existent scan | `404` | Planned |
@@ -161,6 +163,14 @@ Additional unit tests executed in `tests/test_security.py`: Argon2id hash format
 | 2026-12-19 | Live API smoke test (uvicorn `:8000`) | PowerShell `Invoke-RestMethod` against running server | **Passed** — health `ok`; register `201 id=1`; login `bearer`, `expires_in=3600`, token length 217; `/me` returned user; `/me` without token → `401` | Ran against the real development SQLite DB. |
 | 2026-12-19 | OpenAPI / Swagger | `GET /openapi.json`, `GET /docs` | **Passed** — OpenAPI 3.1.0, 5 paths listed, `/docs` HTTP 200 | Paths: health, register, login, logout, me. |
 
+| 2026-12-19 | Phase 1 Dashboard foundation: 13 tests in `tests/test_dashboard.py` (DASH-01, DASH-02, DASH-03, DB-01) | `cd backend; .\.venv\Scripts\python.exe -m pytest` | **63 passed, 0 failed** (13.63 s; 50 previous + 13 new) | New tests cover: auth required / invalid token `401`; exact zero-state body; totals + severity distribution with false positives excluded; per-user isolation (A/B/C); recent scans limited to 5, newest first, live child counts overriding deliberately wrong stored counters, UTC `Z` datetimes; recent findings limited to 5, newest first, false positives and other users' findings excluded; only-false-positives zero metrics; all five tables created; `UNIQUE(scan_id, normalized_url)` enforced per scan (same URL allowed in another scan); deleting a user cascades to scans/URLs/findings/events; deleting a URL sets `findings.url_id` NULL while keeping the finding. |
+| 2026-12-19 | Dependency consistency (re-checked after dashboard foundation) | `.\.venv\Scripts\python.exe -m pip check` | **Passed** — "No broken requirements found." | No dependency changes were needed for the dashboard. |
+| 2026-12-19 | Frontend production build (dashboard foundation) | `cd frontend; npm.cmd run build` | **Passed** — Vite 8.4.4 built in 517 ms; 2258 modules; `dist/assets/index-*.js` 296.92 kB (gzip 92.98 kB), CSS 22.94 kB (gzip 5.41 kB) | No compile errors after adding the dashboard page, Badge primitive, and overview removal. |
+| 2026-12-19 | Live API smoke test — dashboard (uvicorn `:8000`, dev SQLite) | PowerShell `Invoke-RestMethod` against running server | **Passed** — logged-in analyst account returned real all-zero summary with empty lists (`scans_total=0`, `findings_total=0`, `recent_scans=[]`, `recent_findings=[]`); request without token → `401` | Confirmed the new tables were created on restart without losing existing `users` rows. |
+| 2026-12-19 | OpenAPI / Swagger (dashboard foundation) | `GET /openapi.json` | **Passed** — 6 paths listed: health, register, login, logout, me, `/api/v1/dashboard/summary` | `/docs` was verified `200` in Module 1 and still served by the same app. |
+
+**Failure during dashboard development (recorded for honesty):** the first dashboard test run had 1 failure in `test_discovered_url_is_unique_per_scan_normalized_url`: the test helper built URLs without the port (`http://localhost/same`) while the duplicate row used `http://localhost:3000/same`, so both were legitimately different URLs and the constraint did not fire. The helper was corrected to derive the URL base from the scan's target URL; the constraint then fired as expected and the final suite passed 63/63. This was a test-fixture bug, not an application bug.
+
 **Failure during development (recorded for honesty):** the first pytest run produced 49 passed / 1 failed — `test_development_allows_builtin_dev_secret` assumed the built-in default secret, but the test environment overrides `SECRET_KEY` via environment variables. This was a test bug, not an application bug; the test was corrected to pass the dev secret explicitly and assert the default separately. A Starlette deprecation warning about using `httpx` with `TestClient` was removed by switching the dev dependency to `httpx2` as Starlette recommends.
 
 ### 4.2 Manual UI verification (desktop browser, 2026-12-19)
@@ -178,8 +188,21 @@ Additional unit tests executed in `tests/test_security.py`: Argon2id hash format
 | UI-M1-09 | Guest route redirect | Visit `/login` while authenticated | Redirected to `/` (Overview) | **Passed** |
 | UI-M1-10 | Invalid stored token | Put `invalid.token.value` in `localStorage` and open `/` | `/auth/me` 401 → token cleared from `localStorage` → redirected to `/login` | **Passed** |
 | UI-M1-11 | Console errors | Read browser console after all flows | No console errors (only React DevTools info message) | **Passed** |
-| UI-M1-12 | Screenshots | Capture login, register, overview, logout dialog | Saved to `docs/screenshots/01-login.png`, `02-register.png`, `03-overview.png`, `04-logout-confirm.png` | **Passed** |
+| UI-M1-12 | Screenshots | Capture login, register, overview, logout dialog | Saved to `docs/screenshots/01-login.png`, `02-register.png`, `03-overview.png`, `04-logout-confirm.png` at Module 1 time (`03-overview.png` was later replaced by `03-dashboard.png`; `04-logout-confirm.png` was recaptured with the Dashboard nav label) | **Passed** |
 | UI-M1-13 | Narrow/mobile viewport | Toggle sidebar at mobile width | Not executed in a real narrow viewport during this module (responsive classes reviewed in code: hidden sidebar + overlay below `lg`, grid collapses to one column). | **Pending manual check** |
+
+### 4.3 Manual UI verification — Dashboard foundation (desktop browser, 2026-12-19)
+
+| # | Flow | Steps | Observed result | Status |
+|---|---|---|---|---|
+| UI-DASH-01 | Real zero-state dashboard | Sign in as the local browser account (no scans) and open `/` | Sidebar shows only "Dashboard"; page greeting uses real account name; all six stat cards show `0`; severity list shows `0 / 0%` with "No active findings recorded yet."; "No scans yet" and "No findings recorded yet" empty states rendered; no placeholder data | **Passed** |
+| UI-DASH-02 | Populated dashboard matches real DB rows | Temporarily insert 4 scans (queued/running/completed/failed), 9 discovered URLs, and 8 findings (7 active + 1 `false_positive`) for the local browser account via ORM; reload `/` | Stat cards: Total scans 4, In progress 2 ("1 queued · 1 running"), Completed 1, Failed 1, URLs discovered 9, Active findings 7; severity bars: Critical 1 (14%), High 3 (43%), Medium 1 (14%), Low 1 (14%), Informational 1 (14%); Recent scans table shows 4 rows newest-first with live child counts (completed scan 6 URLs / 5 active findings, running scan 3 URLs / 2 findings, failed 0/0, queued 0/0); Recent findings table shows the 5 newest active findings only — the newer false-positive finding and older active findings are absent | **Passed** |
+| UI-DASH-03 | Refresh action | Click the Refresh button with backend running | Button shows loading state, re-fetches `/dashboard/summary`, values unchanged, no alert | **Passed** |
+| UI-DASH-04 | Error state + Retry | Stop backend on `:8000`; click Refresh; restart backend; click Retry | Error alert "Could not load the dashboard" with message and Retry button appears while previously loaded stats stay visible; after backend restart, Retry clears the alert and reloads the summary (Total scans 4) | **Passed** |
+| UI-DASH-05 | Layout & console | Inspect populated dashboard at desktop width (`innerWidth=1296`) and read browser console | No horizontal overflow (`mainOverflow=0`); tables compact; no console errors or warnings | **Passed** |
+| UI-DASH-06 | Screenshots & cleanup | Capture dashboard states; delete temporary verification rows and reload `/` | Saved `03-dashboard.png` (populated with temporary verification rows, removed afterwards), `05-dashboard-empty.png` (real zero-state), recaptured `04-logout-confirm.png` with "Dashboard" nav label, removed outdated `03-overview.png`; after cleanup DB counts are 0 scans/URLs/findings/events and `/` shows zeros/empty states again; sign-out dialog Cancel keeps the session | **Passed** |
+
+> Temporary verification rows were created only in the local gitignored development DB for screenshot/aggregation verification; the cleanup script removed them and asserted no other scans existed. Narrow/mobile-width browser emulation remains pending (`UI-M1-13`/dashboard responsive review).
 
 ---
 
@@ -189,7 +212,9 @@ Additional unit tests executed in `tests/test_security.py`: Argon2id hash format
 - `npm.ps1` cannot execute under the current PowerShell execution policy; use `npm.cmd ...` or set `RemoteSigned` for `CurrentUser`.
 - Python 3.14 compatibility: all Phase 1 backend dependencies installed successfully with prebuilt wheels; no fallback Python version was needed.
 - Planned integration tests against localhost lab targets will require `ALLOW_PRIVATE_TARGETS=true` in the test environment only.
-- Mobile/narrow-width browser verification of the Module 1 UI is pending (UI-M1-13); it will be performed during the dashboard-foundation step or Phase 7 when viewport testing is available.
+- Mobile/narrow-width browser verification is still pending (UI-M1-13 and dashboard responsive review); it will be performed when viewport testing is available or in Phase 7.
+- Dashboard verification used temporary seeded rows in the local development DB (never in the repository); they were deleted after the check, so the local dev account currently shows real zeros. Populated screenshots (`03-dashboard.png`) were captured while those rows existed.
+- The dashboard foundation created the four non-`users` tables early; no service populates them yet, so only tests and the temporary verification seed have written scan/URL/finding rows so far. Business logic for those tables remains `Planned` (Modules 2–9).
 
 ---
 
@@ -210,3 +235,4 @@ After every module:
 |---|---|
 | 2026-12-19 | Initial testing strategy, environment, and planned test cases created. No tests executed yet. |
 | 2026-12-19 | Phase 1 – Module 1 testing recorded: 50/50 backend tests passed, frontend build passed, live API smoke test and 12 desktop UI checks passed, 1 mobile-viewport check pending; environment versions and executed results added. |
+| 2026-12-19 | Phase 1 Dashboard foundation testing recorded: 13 new tests (total 63/63 passed in 13.63 s), `pip check` clean, frontend build passed (2258 modules, 517 ms), live summary endpoint zero-state + 401 verified, 6 OpenAPI paths, 6 dashboard browser checks passed (zero state, populated aggregates with false-positive exclusion, refresh, error/Retry, layout/console, screenshots/cleanup). DASH-01/DASH-02/DASH-03/DB-01 marked Passed in Section 3.6. |

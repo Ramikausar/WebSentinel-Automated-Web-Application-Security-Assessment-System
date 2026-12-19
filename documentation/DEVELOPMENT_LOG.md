@@ -265,3 +265,121 @@ Deliver secure registration, login, session persistence, route protection, and l
 - On user approval of Module 1: complete Phase 1 with the **Dashboard foundation** step (real `/api/v1/dashboard/summary` endpoint + dashboard page with zero-state and empty states), test, update docs, and stop for review. Then begin Phase 2 – Module 2 (Website Crawler & URL Discovery).
 
 ---
+
+## Entry 004 — 2026-12-19
+
+| Field | Value |
+|---|---|
+| **Date** | 2026-12-19 |
+| **Development phase** | Phase 1 – Project Foundation (Dashboard foundation step) |
+| **Module** | M11 Dashboard — Phase 1 foundation + database schema foundation (`scans`, `discovered_urls`, `findings`, `scan_events`) |
+| **Task completed** | Implemented, tested, and documented the real-data dashboard foundation: all four remaining ORM tables, SQLite foreign-key enforcement, user-scoped aggregation endpoint `GET /api/v1/dashboard/summary`, and the `DashboardPage` UI (stat cards, severity distribution, recent scans/findings, empty states, refresh, error/Retry). |
+
+### Objective
+Complete Phase 1 with a dashboard that shows **real database values** (never hardcoded numbers): zeros and empty states for a fresh account, accurate aggregates for populated accounts. Because Module 1 had committed the project and pushed it (`8f98a5d`) and the user requested the next step, the dashboard foundation was implemented without touching the committed Module 1 docs (previous Dev Log entries retained verbatim).
+
+### Pre-check findings
+- `git log` showed user commit `8f98a5d` ("feat: implement Phase 1 Module 1 user authentication (backend API + frontend UI)") on `main`, tracking `origin/main` (pushed); working tree clean.
+- Existing Uvicorn (`:8000`) and Vite (`:5173`) dev servers were still running from Module 1 verification. Both servers were running against the old backend code, so the backend was restarted after implementing the new models/endpoint.
+- Local dev DB `backend/data/wesentinel.db` had `users` only; important existing accounts were preserved.
+
+### Files created
+**Backend**
+- `backend/app/models/enums.py` (`ScanStatus`, `ScanMode`, `PageType`, `Severity`, `Confidence`, `DetectionSource`, `EventLevel`)
+- `backend/app/models/scan.py`, `discovered_url.py`, `finding.py`, `scan_event.py`
+- `backend/app/schemas/dashboard.py`
+- `backend/app/services/dashboard_service.py`
+- `backend/app/api/v1/dashboard.py`
+- `backend/tests/test_dashboard.py` (13 tests)
+
+**Frontend**
+- `frontend/src/api/dashboard.js`
+- `frontend/src/components/ui/Badge.jsx`
+- `frontend/src/pages/DashboardPage.jsx`
+
+**Screenshots**
+- `docs/screenshots/03-dashboard.png` (populated dashboard; temporary verification rows, removed afterwards)
+- `docs/screenshots/05-dashboard-empty.png` (real zero-state)
+
+### Files modified
+**Backend**
+- `backend/app/core/database.py` — SQLite `connect` event listener enabling `PRAGMA foreign_keys=ON`
+- `backend/app/models/base.py` — added `utcnow()` helper
+- `backend/app/models/__init__.py` — imports/registers all five ORM models and enum classes
+- `backend/app/main.py` — registered `dashboard` router under `API_V1_PREFIX`
+
+**Frontend**
+- `frontend/src/App.jsx` — index route renders `DashboardPage` instead of `OverviewPage`
+- `frontend/src/components/layout/AppShell.jsx` — nav item renamed "Overview" → "Dashboard"
+- `frontend/src/components/ui/Card.jsx` — `bodyClassName` now defaults to `px-5 py-4` and replaces (not merges with) the body padding, enabling `p-0` table cards
+- `docs/screenshots/04-logout-confirm.png` — recaptured with the "Dashboard" nav label
+
+**Documentation / root files**
+- `documentation/DATABASE_SCHEMA.md` (v2: all 5 tables implemented with verified DDL, FK pragma, enums, change log)
+- `documentation/API_DOCUMENTATION.md` (6 of 22 endpoints implemented; dashboard contract, definitions, examples, matrix, revision)
+- `documentation/TESTING_DOCUMENTATION.md` (63 tests, dashboard automated + 6 browser checks, fixture-bug record, revision)
+- `documentation/ARCHITECTURE.md` (implemented file tree/routes/data-flow, decisions 16–19, limitations, revision)
+- `documentation/PROJECT_DOCUMENTATION.md` (v0.3: Phase 1 complete awaiting review, module table, stack, DB/API summaries, §10.2 details, screenshots, results)
+- `documentation/PROJECT_PROGRESS.md`, `documentation/DEVELOPMENT_LOG.md` (this Entry 004), `CHANGELOG.md`, `README.md`
+
+### Files deleted
+- `frontend/src/pages/OverviewPage.jsx` (replaced by `DashboardPage.jsx`)
+- `docs/screenshots/03-overview.png` (replaced by dashboard screenshots)
+
+### Implementation details
+- Implemented the four remaining planned tables ahead of their modules as the Phase 1 dashboard schema: portable SQLAlchemy types, `UNIQUE(scan_id, normalized_url)` on `discovered_urls`, FKs with `ON DELETE CASCADE` / `SET NULL`, indexes matching the schema document.
+- `database.py` enables `PRAGMA foreign_keys=ON` on each new SQLite connection so DB-level cascades actually run (verified by tests).
+- `dashboard_service.get_dashboard_summary(db, user_id)` runs SQL aggregates scoped to the user's scans:
+  - status counts via `GROUP BY scans.status`;
+  - `urls_discovered` counts `discovered_urls` rows joined to the user's scans;
+  - active findings by severity (`confidence != 'false_positive'`); `findings_total` is the sum of active severities;
+  - latest 5 scans (`created_at DESC, id DESC`) with correlated scalar subqueries for live URL count and active finding count (deliberately not trusting stored counters);
+  - latest 5 active findings (`created_at DESC, id DESC`), excluding false positives.
+- `DashboardSummary` serializes datetimes as UTC ISO-8601 ending in `Z` (handles naive SQLite datetimes).
+- Route `GET /api/v1/dashboard/summary` requires `CurrentUser` (uniform `401 NOT_AUTHENTICATED` + `WWW-Authenticate: Bearer` from existing dependency).
+- Frontend `DashboardPage` renders live API data only: six stat cards (total scans/cancelled, in progress = queued + running, completed, failed, URLs discovered, active findings), severity bars with counts and percentages, recent-scans table with status/mode badges and live counts, recent-findings table with severity/confidence/source labels, honest empty states referencing upcoming phases, working Refresh, first-load spinner, error Alert with Retry (retains previously loaded data during failed refresh), AbortController cleanup.
+- No new dependencies were added (Python or npm).
+
+### Technical decisions made
+- **Implement the 4 remaining tables now as schema foundation** (decision 16) so the dashboard is genuinely database-driven in Phase 1; scanner services for these tables remain Modules 2–9.
+- **`StrEnum` constants stored as portable `VARCHAR` strings** (decision 17); no native DB enums or CHECK constraints.
+- **SQL aggregates + live correlated counts + false-positive exclusion** (decision 18): dashboard excludes triaged false positives from active metrics; recent-scan counts come from child rows, not possibly stale scan counters.
+- **SQLite FK pragma in `build_engine`** (decision 19) to make cascade/set-null behaviour real on SQLite and match PostgreSQL semantics.
+- **`DashboardPage` replaces `OverviewPage`** rather than keeping duplicate landing pages; nav label is "Dashboard".
+- **Card padding API**: `bodyClassName` replaces the default body padding to avoid Tailwind `p-0` vs `px-5 py-4` ordering conflicts; only dashboard currently passes it.
+
+### Bugs encountered
+1. **Test-fixture bug (not an app bug):** first dashboard test run gave 62 passed / 1 failed — `test_discovered_url_is_unique_per_scan_normalized_url` did not raise `IntegrityError` because the helper `make_url` built `http://localhost/same` (no port) while the duplicate used `http://localhost:3000/same`, so they were different URLs. Fixed the helper to derive scheme+netloc from `scan.target_url` via `urlsplit`; test then passed.
+2. **Tailwind padding-conflict prevention (design fix before build):** realized `p-0` in `bodyClassName` would not reliably override `px-5 py-4` from `Card`'s default classes, so `Card` was adjusted to let `bodyClassName` replace the default; verified table cards are flush in browser screenshot.
+
+### Tests performed
+- Backend: `.\.venv\Scripts\python.exe -m pytest` (backend) → **63 passed, 0 failed** in 13.63 s (50 previous + 13 new in `tests/test_dashboard.py`). First run was 62 passed / 1 failed (bug 1 above); fixed and re-ran green. Zero warnings.
+- Dependency check: `.\.venv\Scripts\python.exe -m pip check` → "No broken requirements found."
+- Frontend: `npm.cmd run build` → **success** (Vite 8.4.4, 2258 modules, built in 517 ms; `index-*.js` 296.92 kB / gzip 92.98 kB; CSS 22.94 kB / gzip 5.41 kB).
+- Live backend: restarted Uvicorn `127.0.0.1:8000`; login analyst → `GET /api/v1/dashboard/summary` → real zero-state (all totals 0, empty lists); unauthenticated → `401`; OpenAPI now lists **6 paths** including `/api/v1/dashboard/summary`. New tables created on startup in the existing dev DB without losing users.
+- Browser verification (desktop Chromium, Vite `localhost:5173`):
+  - zero-state dashboard for signed-in local account (real zeros, empty-state copy, no console errors/warnings);
+  - temporarily seeded 4 scans (queued/running/completed/failed), 9 URLs, 8 findings (7 active + 1 false positive) for that local account via ORM; reloaded `/`; verified stat cards 4 / 2 in progress / 1 completed / 1 failed / 9 URLs / 7 active findings; severity Critical 1·14%, High 3·43%, Medium 1·14%, Low 1·14%, Informational 1·14%; recent scans newest-first with live child counts overriding deliberately wrong stored counters; recent findings = 5 newest active only (false-positive and older active excluded);
+  - Refresh button refetched successfully; stopped backend + clicked Refresh → error alert shown with Retry while stats stayed; restarted backend + clicked Retry → alert cleared and data restored;
+  - no horizontal overflow at 1296 px (`mainOverflow=0`); no console errors;
+  - screenshots saved (`03-dashboard.png`, `05-dashboard-empty.png`, recaptured `04-logout-confirm.png`); deleted temporary verification rows with a cleanup script that refused to touch non-verification scans; DB back to 0 scans/URLs/findings/events; reloaded `/` → zero-state again; sign-out dialog Cancel keeps session.
+
+### Test results
+- 63/63 backend tests passed, 0 failed, no warnings; 13 new tests (auth requirement/invalid token, zero-state exact body, totals/severity with false-positive exclusion, per-user isolation, recent-scans limit/order/live counts/Z datetimes, recent-findings limit/order/exclusions, only-false-positives case, five tables created, unique URL constraint per scan, user-delete cascade, URL-delete SET NULL, metadata table set).
+- `pip check` clean; frontend build succeeded; live API smoke test passed; 6 OpenAPI paths.
+- 6 dashboard browser UI checks passed (UI-DASH-01…06); Module 1's 12 checks remain passed; narrow/mobile viewport check still pending.
+- Screenshots: `03-dashboard.png`, `05-dashboard-empty.png` added; `04-logout-confirm.png` updated; `03-overview.png` removed.
+
+### Remaining issues
+- Dashboard foundation changes **not committed or pushed** (left to user; no commit/push performed by the agent).
+- Phase 1 Dashboard foundation **awaiting user review** before Phase 2 begins.
+- No scan creation/population service exists yet (tables are schema foundation only); dashboard will remain in zero-state for real accounts until Module 2+.
+- Mobile/narrow-width browser check still pending (no viewport emulation available in the browser tool used).
+- Frontend still has no automated unit test runner (manual browser verification + production build only).
+- Lab Docker containers (Juice Shop `3000`, DVWA `8082`, ZAP `8090`) not created yet (planned for Phase 2+).
+- Dev servers left running for user inspection: backend Uvicorn `:8000` (restarted with dashboard code), frontend Vite `:5173`. Local dev DB holds 2 user accounts, zero scans/URLs/findings/events.
+
+### Next planned task
+- On user review/approval of the dashboard foundation (and commit/push): begin **Phase 2 – Module 2: Website Crawler & URL Discovery** — `target_guard`/`safe_http` SSRF protections, `POST/GET /api/v1/scans` + scan runner using the existing `scans`/`discovered_urls`/`scan_events` tables, crawler within depth/URL/request limits, and scan UI. Awaiting user confirmation.
+
+---

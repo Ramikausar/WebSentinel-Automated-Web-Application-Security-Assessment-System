@@ -1,6 +1,6 @@
 # WebSentinel — API Documentation
 
-> **Status:** Partially implemented (updated 19 December 2026). **5 of 22 endpoints are implemented and tested:** the health check and the four Module 1 authentication endpoints. All other endpoints remain planned contracts and are marked `Planned`.
+> **Status:** Partially implemented (updated 19 December 2026). **6 of 22 endpoints are implemented and tested:** the health check, the four Module 1 authentication endpoints, and the Module 11 dashboard summary foundation. All other endpoints remain planned contracts and are marked `Planned`.
 > Implemented endpoints are marked `Implemented` and show the actual verified request/response shapes. This document is updated in the same change that implements an endpoint.
 
 ---
@@ -303,33 +303,113 @@ Matching key: `(rule_id, affected_url, title)` with normalized URLs.
 
 ---
 
-## 5. Dashboard (Module 11) — Planned
+## 5. Dashboard (Module 11 foundation) — Implemented
 
 | Method | Path | Auth | Status | Description |
 |---|---|---|---|---|
-| GET | `/api/v1/dashboard/summary` | Yes | Planned | Real aggregated statistics for the authenticated user |
+| GET | `/api/v1/dashboard/summary` | Yes (Bearer) | **Implemented** | Real aggregated statistics for the authenticated user |
 
-**Planned response**
+### GET `/api/v1/dashboard/summary`
+
+Every value is computed with SQL aggregate queries over real rows belonging to scans owned by the authenticated user (`scans.user_id = current_user.id`). Nothing is hardcoded: a new account with no rows receives zeros and empty lists. Other users' scans, URLs, and findings are never included.
+
+**Definitions (implemented and tested)**
+
+| Field | Meaning |
+|---|---|
+| `totals.scans_total` | Count of all scans owned by the user (all statuses) |
+| `totals.scans_queued` / `scans_running` / `scans_completed` / `scans_failed` / `scans_cancelled` | Count of the user's scans in each `scans.status` value |
+| `totals.urls_discovered` | Count of `discovered_urls` rows across the user's scans |
+| `totals.findings_total` | Count of **active** findings across the user's scans, i.e. `confidence != "false_positive"`; equals the sum of `severity_distribution` |
+| `severity_distribution.{critical,high,medium,low,informational}` | Active findings grouped by `findings.severity`; all five keys are always present (zero when none) |
+| `recent_scans` | Up to 5 latest scans of the user, newest first (`created_at DESC, id DESC`); `urls_discovered` and `findings_count` are live child-row counts (active findings only), not the stored scan counter columns |
+| `recent_findings` | Up to 5 latest active findings across the user's scans, newest first (`created_at DESC, id DESC`); `false_positive` findings are excluded |
+
+**Success `200 OK`** (actual response shape with data)
+
+```json
+{
+  "totals": {
+    "scans_total": 4,
+    "scans_queued": 1,
+    "scans_running": 1,
+    "scans_completed": 1,
+    "scans_failed": 1,
+    "scans_cancelled": 0,
+    "urls_discovered": 9,
+    "findings_total": 7
+  },
+  "severity_distribution": {
+    "critical": 1,
+    "high": 3,
+    "medium": 1,
+    "low": 1,
+    "informational": 1
+  },
+  "recent_scans": [
+    {
+      "id": 4,
+      "target_url": "http://localhost:3000/",
+      "hostname": "localhost",
+      "scan_mode": "active",
+      "status": "queued",
+      "urls_discovered": 0,
+      "findings_count": 0,
+      "created_at": "2026-12-19T08:35:00.000000Z",
+      "finished_at": null,
+      "duration_seconds": null
+    }
+  ],
+  "recent_findings": [
+    {
+      "id": 8,
+      "scan_id": 3,
+      "rule_id": "HDR-003",
+      "title": "Missing Referrer-Policy header",
+      "affected_url": "http://localhost:8082/login.php",
+      "category": "Security Headers",
+      "severity": "high",
+      "confidence": "confirmed",
+      "detection_source": "native",
+      "created_at": "2026-12-19T08:28:00.000000Z"
+    }
+  ]
+}
+```
+
+(The example numbers above were produced by the temporary verification rows seeded for the populated screenshot; those rows were removed afterwards, so the development account currently returns the zero-state.)
+
+**Zero-state `200 OK`** (fresh account — no scans)
 
 ```json
 {
   "totals": {
     "scans_total": 0,
+    "scans_queued": 0,
+    "scans_running": 0,
     "scans_completed": 0,
     "scans_failed": 0,
-    "scans_running": 0,
+    "scans_cancelled": 0,
     "urls_discovered": 0,
     "findings_total": 0
   },
   "severity_distribution": {
-    "critical": 0, "high": 0, "medium": 0, "low": 0, "informational": 0
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low": 0,
+    "informational": 0
   },
   "recent_scans": [],
   "recent_findings": []
 }
 ```
 
-All values will be computed with SQL aggregate queries from real rows; the zero-state shows zeros and useful empty states.
+**Datetime format:** `created_at` and `finished_at` are serialized as UTC ISO-8601 strings ending in `Z` (naive SQLite values are treated as UTC).
+
+**Errors:** `401 NOT_AUTHENTICATED` (with `WWW-Authenticate: Bearer`) when the token is missing, malformed, expired, or belongs to a deleted/inactive user.
+
+**Implementation:** `backend/app/api/v1/dashboard.py`, `backend/app/services/dashboard_service.py`, `backend/app/schemas/dashboard.py`. This is the Phase 1 dashboard foundation; richer dashboard features (links to scan detail/findings, charts, trend views) remain part of the Phase 6 M11/M12 work.
 
 ---
 
@@ -400,13 +480,13 @@ All values will be computed with SQL aggregate queries from real rows; the zero-
 | Health | 1 | 1 | **Implemented** |
 | Auth | 4 | 4 | **Implemented (Module 1)** |
 | Scans | 10 | 0 | Not implemented |
-| Dashboard | 1 | 0 | Not implemented |
+| Dashboard | 1 | 1 | **Implemented (Phase 1 dashboard foundation)** |
 | Findings | 3 | 0 | Not implemented |
 | Reports | 1 | 0 | Not implemented |
 | ZAP | 2 | 0 | Not implemented |
-| **Total** | **22** | **5** | Partially implemented |
+| **Total** | **22** | **6** | Partially implemented |
 
-Verified on 2026-12-19: `GET /openapi.json` lists exactly `/api/v1/health`, `/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/me`; Swagger UI at `/docs` returns `200`.
+Verified on 2026-12-19: `GET /openapi.json` lists exactly `/api/v1/health`, `/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/me`, `/api/v1/dashboard/summary`; Swagger UI at `/docs` returns `200`.
 
 ---
 
@@ -416,3 +496,4 @@ Verified on 2026-12-19: `GET /openapi.json` lists exactly `/api/v1/health`, `/ap
 |---|---|
 | 2026-12-19 | Initial planned API contract created. No endpoints implemented yet. |
 | 2026-12-19 | Health and Module 1 auth endpoints (5 of 22) marked **Implemented** with actual validation rules, responses, and error codes after passing tests and live verification. |
+| 2026-12-19 | Phase 1 Dashboard foundation: `GET /api/v1/dashboard/summary` (6 of 22) marked **Implemented** with actual totals fields (`scans_queued`, `scans_cancelled` added), definitions, recent-scan/finding shapes, false-positive exclusion rule, zero-state body, and verified OpenAPI path list. |

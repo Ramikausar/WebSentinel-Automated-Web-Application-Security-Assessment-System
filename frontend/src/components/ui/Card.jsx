@@ -4,7 +4,7 @@ export default function Card({
   actions,
   children,
   className = '',
-  bodyClassName = '',
+  bodyClassName = 'px-5 py-4',
 }) {
   return (
     <section className={`rounded-md border border-slate-200 bg-white ${className}`}>
@@ -17,7 +17,7 @@ export default function Card({
           {actions && <div className="shrink-0">{actions}</div>}
         </header>
       )}
-      <div className={`px-5 py-4 ${bodyClassName}`}>{children}</div>
+      <div className={bodyClassName}>{children}</div>
     </section>
   )
 }

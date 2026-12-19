@@ -2,7 +2,7 @@
 
 **WebSentinel – Automated Web Application Vulnerability Scanner** is a web-based security assessment platform for **authorized** testing of web applications. It crawls a permitted target, discovers pages and login portals, analyzes HTTP security configurations, performs safe vulnerability indicator checks, optionally integrates OWASP ZAP, classifies findings by risk, and produces dashboard views, scan history, comparisons, and HTML/PDF reports.
 
-> **Project status (2026-12-19):** Phase 1 in progress — **Module 1 (User Authentication) implemented and tested, awaiting review**. The backend foundation, SQLite `users` table, authentication API, React frontend scaffold, design system, Login/Register/Overview pages, route protection, and logout flow are working. The Phase 1 dashboard foundation and Modules 2–13 are not started. See [PROJECT_PROGRESS.md](documentation/PROJECT_PROGRESS.md).
+> **Project status (2026-12-19):** **Phase 1 foundation complete — Dashboard foundation awaiting review.** Module 1 (User Authentication) is verified and was committed/pushed by the user as `8f98a5d`; the Dashboard foundation (all five database tables, real `/api/v1/dashboard/summary` aggregates, and the Dashboard UI) is implemented and tested, awaiting review. **63 backend tests pass.** Modules 2–13 are not started. See [PROJECT_PROGRESS.md](documentation/PROJECT_PROGRESS.md).
 
 > **Authorized use only.** Scan only websites you own or have explicit written permission to test. WebSentinel enforces authorization confirmation, passive scanning by default, restricted-target blocking, and scan limits — but it cannot verify your legal permission. You remain responsible for how you use it.
 
@@ -30,7 +30,7 @@
 
 Module status is tracked in [PROJECT_PROGRESS.md](documentation/PROJECT_PROGRESS.md) and [PROJECT_DOCUMENTATION.md](documentation/PROJECT_DOCUMENTATION.md).
 
-1. **User Authentication** — **Implemented (awaiting review):** registration, login, Argon2id password hashing, JWT bearer authentication, protected backend routes and frontend routes, session persistence on refresh, logout with confirmation.
+1. **User Authentication** — **Verified complete (committed `8f98a5d`):** registration, login, Argon2id password hashing, JWT bearer authentication, protected backend routes and frontend routes, session persistence on refresh, logout with confirmation.
 2. **Website Crawler & URL Discovery** — planned: depth/URL/request-limited crawling, internal link extraction, titles, HTTP status codes, URL deduplication, redirect/timeout/error handling.
 3. **Login Page Detection & Discovery** — planned: probes common authentication paths and analyzes HTML forms/content (not just URL keywords) to identify login, registration, forgot-password, reset-password, account, and auth endpoints, with security observations.
 4. **HTTP Security Header Analyzer** — planned: CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy.
@@ -40,7 +40,7 @@ Module status is tracked in [PROJECT_PROGRESS.md](documentation/PROJECT_PROGRESS
 8. **Common Vulnerability Detection** — planned: safe, non-destructive indicators for SQL injection, XSS, security misconfigurations, information disclosure, insecure HTTP methods, directory listing, exposed resources, insecure forms.
 9. **OWASP ZAP Integration** — planned: optional REST API integration; ZAP alerts are normalized alongside native findings, and native scanning still works when ZAP is unavailable.
 10. **Risk Assessment & Remediation** — planned: every finding includes rule ID, title, URL, category, severity, confidence, description, evidence, impact, remediation, detection source, and timestamp.
-11. **Dashboard** — planned: real-database totals, statuses, severity distribution, recent scans, recent findings.
+11. **Dashboard** — **Foundation implemented (awaiting review):** real-database totals for scans by status, discovered URLs, active findings (false positives excluded), severity distribution, latest five scans with live URL/finding counts, latest five active findings, honest zero/empty states for fresh accounts, Refresh and error/Retry handling. Full dashboard enhancements remain part of Phase 6.
 12. **Scan History & Comparison** — planned: history with filters, durations, detail views, and scan-to-scan diff (new / resolved / persisting findings).
 13. **Report Generation** — planned: HTML and ReportLab PDF reports with target info, metadata, configuration, summary, findings, evidence, remediation, methodology, and limitations.
 
@@ -79,7 +79,7 @@ SQLAlchemy 2.0 ──► SQLite (default) / PostgreSQL-ready
       └── optional ZAP adapter ──► OWASP ZAP REST API (:8090)
 ```
 
-- **Implemented today:** React auth pages + app shell → FastAPI `/api/v1/auth/*` and `/api/v1/health` → SQLAlchemy → SQLite `users` table (tables created automatically on startup).
+- **Implemented today:** React auth + dashboard pages and app shell → FastAPI `/api/v1/auth/*`, `/api/v1/dashboard/summary`, and `/api/v1/health` → SQLAlchemy → SQLite with all five schema tables (`users`, `scans`, `discovered_urls`, `findings`, `scan_events`), created automatically on startup. The dashboard reads real aggregated rows; the tables for scans/URLs/findings/events are a schema foundation until Modules 2–9 populate them.
 - **Passive by default**, active checks only with explicit authorization (Modules 2–9, planned).
 - **SSRF-aware target guard** on every request and redirect hop (Module 2, planned).
 - **ZAP is optional** — scans never fail because ZAP is unavailable (Module 9, planned).
@@ -95,12 +95,12 @@ WebSentinel/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                 # FastAPI app factory, lifespan, CORS, 500 handler
-│   │   ├── core/                   # config.py, database.py, logging_config.py, security.py
-│   │   ├── models/                 # base.py, user.py (users table)
-│   │   ├── schemas/                # auth.py (request/response validation)
-│   │   ├── services/               # auth_service.py
-│   │   └── api/                    # deps.py, v1/auth.py, v1/health.py
-│   ├── tests/                      # test_auth.py, test_health.py, test_security.py
+│   │   ├── core/                   # config.py, database.py (SQLite FK pragma), logging_config.py, security.py
+│   │   ├── models/                 # base.py, enums.py, user.py, scan.py, discovered_url.py, finding.py, scan_event.py
+│   │   ├── schemas/                # auth.py, dashboard.py
+│   │   ├── services/               # auth_service.py, dashboard_service.py
+│   │   └── api/                    # deps.py, v1/auth.py, v1/health.py, v1/dashboard.py
+│   ├── tests/                      # test_auth.py, test_health.py, test_security.py, test_dashboard.py
 │   ├── requirements.txt            # pinned runtime dependencies
 │   ├── requirements-dev.txt        # pytest + httpx2
 │   ├── pytest.ini
@@ -109,17 +109,17 @@ WebSentinel/
 ├── frontend/
 │   ├── src/
 │   │   ├── main.jsx, App.jsx
-│   │   ├── api/                    # client.js (fetch wrapper + ApiError), auth.js
+│   │   ├── api/                    # client.js (fetch wrapper + ApiError), auth.js, dashboard.js
 │   │   ├── context/AuthContext.jsx
 │   │   ├── utils/validation.js
-│   │   ├── components/             # ProtectedRoute, GuestRoute, layout/, ui/
-│   │   ├── pages/                  # LoginPage, RegisterPage, OverviewPage
+│   │   ├── components/             # ProtectedRoute, GuestRoute, layout/, ui/ (incl. Badge)
+│   │   ├── pages/                  # LoginPage, RegisterPage, DashboardPage
 │   │   └── styles/index.css        # Tailwind v4 + design tokens
 │   ├── public/favicon.svg
 │   ├── index.html, vite.config.js, package.json, package-lock.json
 ├── docker/                         # Lab compose files for Juice Shop / DVWA / ZAP (planned)
 ├── scripts/                        # PowerShell helper scripts (planned)
-├── docs/screenshots/               # 01-login.png … 04-logout-confirm.png
+├── docs/screenshots/               # 01-login.png … 05-dashboard-empty.png
 ├── documentation/
 │   ├── PROJECT_DOCUMENTATION.md
 │   ├── DEVELOPMENT_LOG.md
@@ -180,7 +180,7 @@ Copy-Item .env.example .env
 
 - API base: `http://127.0.0.1:8000/api/v1`
 - Swagger UI: `http://127.0.0.1:8000/docs` · OpenAPI JSON: `http://127.0.0.1:8000/openapi.json`
-- On first startup the SQLite database `backend/data/wesentinel.db` is created automatically and the `users` table is created. It is gitignored.
+- On first startup the SQLite database `backend/data/wesentinel.db` is created automatically with all five tables (`users`, `scans`, `discovered_urls`, `findings`, `scan_events`; existing databases receive new tables on restart). It is gitignored. SQLite foreign keys are enabled per connection so cascades work.
 - The app runs in development with the built-in secret if `SECRET_KEY` is left unset, logging a warning; in `APP_ENV=production` it refuses to start with the built-in, placeholder, or short secret.
 
 ### 2. Frontend (terminal 2)
@@ -192,7 +192,7 @@ npm.cmd run dev
 ```
 
 - App: `http://localhost:5173` (Vite proxies `/api` to `http://127.0.0.1:8000`).
-- Open the app, you are redirected to `/login`; choose **Create an account** to register (8–128 character password). After registration you are signed in automatically and land on the Overview page.
+- Open the app, you are redirected to `/login`; choose **Create an account** to register (8–128 character password). After registration you are signed in automatically and land on the Dashboard. A fresh account shows real zeros and empty states backed by `GET /api/v1/dashboard/summary`.
 
 ### Production build check
 
@@ -229,11 +229,11 @@ Backend configuration lives in environment variables or `backend/.env` (gitignor
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m pytest        # 50 tests: auth API, health, security/settings
+.\.venv\Scripts\python.exe -m pytest        # 63 tests: auth API, health, security/settings, dashboard + schema
 .\.venv\Scripts\python.exe -m pip check     # dependency consistency
 ```
 
-- Last executed result (2026-12-19): **50 passed, 0 failed** in 3.53 s, no warnings.
+- Last executed result (2026-12-19, after dashboard foundation): **63 passed, 0 failed** in 13.63 s, no warnings (50 Module 1 tests + 13 dashboard/schema tests).
 - Tests run against a temporary SQLite database in the OS temp folder; they never touch `backend/data/wesentinel.db`.
 - Executed test cases, manual UI checks, and pending checks are recorded in [TESTING_DOCUMENTATION.md](documentation/TESTING_DOCUMENTATION.md).
 
@@ -247,10 +247,10 @@ Lab testing plan (not executed yet): OWASP Juice Shop (primary, `http://localhos
 |---|---|
 | [PROJECT_DOCUMENTATION.md](documentation/PROJECT_DOCUMENTATION.md) | Complete project documentation: overview, problem, objectives, scope, stack, modules, design, implementation details, limitations, future work |
 | [ARCHITECTURE.md](documentation/ARCHITECTURE.md) | Architecture diagrams, data flow, layers, implemented file tree, security architecture, technical decisions |
-| [DATABASE_SCHEMA.md](documentation/DATABASE_SCHEMA.md) | Verified `users` DDL and planned tables, columns, relationships, indexes, migration strategy |
-| [API_DOCUMENTATION.md](documentation/API_DOCUMENTATION.md) | Implemented endpoints with actual contracts (5 of 22) and planned contracts for the rest, errors, status matrix |
-| [TESTING_DOCUMENTATION.md](documentation/TESTING_DOCUMENTATION.md) | Testing strategy, environment, test cases with statuses, executed results, manual UI verification |
-| [DEVELOPMENT_LOG.md](documentation/DEVELOPMENT_LOG.md) | Chronological log of every development task (Entries 001–003) |
+| [DATABASE_SCHEMA.md](documentation/DATABASE_SCHEMA.md) | Verified DDL for all five implemented tables (`users`, `scans`, `discovered_urls`, `findings`, `scan_events`), columns, relationships, indexes, constraints, design rationale, migration strategy |
+| [API_DOCUMENTATION.md](documentation/API_DOCUMENTATION.md) | Implemented endpoints with actual contracts (6 of 22: health, auth, dashboard summary) and planned contracts for the rest, errors, status matrix |
+| [TESTING_DOCUMENTATION.md](documentation/TESTING_DOCUMENTATION.md) | Testing strategy, environment, test cases with statuses, executed results (63 tests, browser checks), failure history |
+| [DEVELOPMENT_LOG.md](documentation/DEVELOPMENT_LOG.md) | Chronological log of every development task (Entries 001–004) |
 | [PROJECT_PROGRESS.md](documentation/PROJECT_PROGRESS.md) | Current status board, next task, blockers |
 | [CHANGELOG.md](CHANGELOG.md) | Versioned Added / Changed / Fixed / Removed / Security / Documentation entries |
 
@@ -264,10 +264,11 @@ Captured from the running application on 2026-12-19 (desktop width):
 |---|---|
 | Login page | [docs/screenshots/01-login.png](docs/screenshots/01-login.png) |
 | Register page | [docs/screenshots/02-register.png](docs/screenshots/02-register.png) |
-| Authenticated Overview (app shell, account details, empty state) | [docs/screenshots/03-overview.png](docs/screenshots/03-overview.png) |
-| Logout confirmation dialog | [docs/screenshots/04-logout-confirm.png](docs/screenshots/04-logout-confirm.png) |
+| Dashboard — populated with real API aggregates (temporary verification rows; removed afterwards) | [docs/screenshots/03-dashboard.png](docs/screenshots/03-dashboard.png) |
+| Logout confirmation dialog (over Dashboard) | [docs/screenshots/04-logout-confirm.png](docs/screenshots/04-logout-confirm.png) |
+| Dashboard — real zero-state for a fresh account | [docs/screenshots/05-dashboard-empty.png](docs/screenshots/05-dashboard-empty.png) |
 
-Screenshots for the dashboard, scanning modules, findings, ZAP, history, and reports will be added as those modules are completed (see the table in [PROJECT_DOCUMENTATION.md](documentation/PROJECT_DOCUMENTATION.md#12-screenshots)).
+Screenshots for scanning modules, findings, ZAP, history, and reports will be added as those modules are completed (see the table in [PROJECT_DOCUMENTATION.md](documentation/PROJECT_DOCUMENTATION.md#12-screenshots)).
 
 ---
 
@@ -281,7 +282,8 @@ Screenshots for the dashboard, scanning modules, findings, ZAP, history, and rep
 - JWTs are stored in `localStorage` (XSS trade-off documented); logout is stateless and there is no server-side token revocation list, so a copied token stays valid until expiry.
 - SQLite for development; PostgreSQL support is by design and pending verification with migrations.
 - ZAP features require a running ZAP instance and are optional.
-- Narrow/mobile-width browser verification of the Module 1 UI is still pending (responsive layout classes are implemented).
+- Narrow/mobile-width browser verification is still pending for the Module 1 and dashboard UI (responsive classes are implemented; desktop checks were run at ~1300 px).
+- Dashboard populated screenshot was captured with temporary rows in the local gitignored DB (removed after verification); a fresh account genuinely shows zeros/empty states until scanning modules exist. The dashboard "active findings" metrics exclude findings marked `false_positive`.
 
 ---
 

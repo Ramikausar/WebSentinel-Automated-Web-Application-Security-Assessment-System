@@ -1,6 +1,6 @@
 # WebSentinel — System Architecture
 
-> **Document status:** Living architecture document (updated 19 December 2026). The backend foundation, database layer, and **Module 1 authentication (FastAPI API + React UI)** are implemented. All scanning, analysis, ZAP, and reporting modules remain planned as described below; implemented parts are listed in Section 3.1.
+> **Document status:** Living architecture document (updated 19 December 2026). The backend foundation, full database schema (all five tables), **Module 1 authentication**, and the **Phase 1 dashboard foundation** (aggregation endpoint + dashboard UI) are implemented. All scanning, analysis, ZAP, and reporting services remain planned as described below; implemented parts are listed in Section 3.1.
 > This document is updated whenever a module changes the architecture.
 
 ---
@@ -155,7 +155,7 @@ WebSentinel/
 
 Some folders above are created progressively; only the parts relevant to completed modules exist in code at any point in time.
 
-### 3.1 Implemented Files (Phase 1 – Module 1, verified 2026-12-19)
+### 3.1 Implemented Files (Phase 1 – Module 1 + Dashboard foundation, verified 2026-12-19)
 
 ```text
 backend/
@@ -164,33 +164,43 @@ backend/
 │   ├── main.py                       # create_app factory, lifespan table creation, CORS, exception handler
 │   ├── core/
 │   │   ├── config.py                 # pydantic-settings Settings + DEV_SECRET_KEY production guard
-│   │   ├── database.py               # build_engine, engine, SessionLocal, get_db
+│   │   ├── database.py               # build_engine (+ SQLite PRAGMA foreign_keys=ON listener), engine, SessionLocal, get_db
 │   │   ├── logging_config.py         # stdout logging configuration
 │   │   └── security.py               # Argon2id hash/verify, JWT create/decode, dummy-hash timing helper
-│   ├── models/{__init__,base,user}.py
-│   ├── schemas/{__init__,auth}.py    # RegisterRequest, LoginRequest, UserRead, TokenResponse, MessageResponse
-│   ├── services/{__init__,auth_service}.py
+│   ├── models/
+│   │   ├── __init__.py               # imports every model so Base.metadata registers all five tables
+│   │   ├── base.py                   # Base, utcnow()
+│   │   ├── enums.py                  # ScanStatus, ScanMode, PageType, Severity, Confidence, DetectionSource, EventLevel
+│   │   ├── user.py                   # users
+│   │   ├── scan.py                   # scans
+│   │   ├── discovered_url.py         # discovered_urls (UNIQUE scan_id, normalized_url)
+│   │   ├── finding.py                # findings
+│   │   └── scan_event.py             # scan_events
+│   ├── schemas/{__init__,auth,dashboard}.py  # auth schemas + DashboardSummary/RecentScan/RecentFinding
+│   ├── services/{__init__,auth_service,dashboard_service}.py
 │   └── api/
 │       ├── deps.py                   # HTTPBearer, get_current_user, DbSession, CurrentUser
-│       └── v1/{__init__,auth,health}.py
-├── tests/{__init__,conftest,test_auth,test_health,test_security}.py
+│       └── v1/{__init__,auth,health,dashboard}.py
+├── tests/{__init__,conftest,test_auth,test_health,test_security,test_dashboard}.py
 ├── requirements.txt, requirements-dev.txt, pytest.ini, .env.example
 └── .env (local only, gitignored)
 frontend/
 ├── index.html, package.json, package-lock.json, vite.config.js, public/favicon.svg
 └── src/
     ├── main.jsx, App.jsx, styles/index.css
-    ├── api/{client,auth}.js          # fetch wrapper + ApiError normalization, auth endpoint helpers
+    ├── api/{client,auth,dashboard}.js  # fetch wrapper + ApiError normalization, auth helpers, dashboard summary helper
     ├── context/AuthContext.jsx       # session restore via /auth/me, login, register (auto sign-in), logout
     ├── utils/validation.js           # client-side mirrors of backend auth rules
     ├── components/{ProtectedRoute,GuestRoute}.jsx
     ├── components/layout/{AuthLayout,AppShell}.jsx
-    ├── components/ui/{Alert,Button,Card,ConfirmDialog,FullPageLoader,Input,Logo,PasswordInput,Spinner}.jsx
-    └── pages/{LoginPage,RegisterPage,OverviewPage}.jsx
-docs/screenshots/{01-login,02-register,03-overview,04-logout-confirm}.png
+    ├── components/ui/{Alert,Badge,Button,Card,ConfirmDialog,FullPageLoader,Input,Logo,PasswordInput,Spinner}.jsx
+    └── pages/{LoginPage,RegisterPage,DashboardPage}.jsx
+docs/screenshots/{01-login,02-register,03-dashboard,04-logout-confirm,05-dashboard-empty}.png
 ```
 
-**Implemented routes:** `/login`, `/register` (only for guests, via `GuestRoute`); `/` (requires authentication via `ProtectedRoute`, rendered inside `AppShell` with `OverviewPage`); any unknown path redirects to `/`. The sidebar currently lists only "Overview" — planned modules are added to navigation when implemented.
+**Implemented routes:** `/login`, `/register` (only for guests, via `GuestRoute`); `/` (requires authentication via `ProtectedRoute`, rendered inside `AppShell` with `DashboardPage`); any unknown path redirects to `/`. The sidebar currently lists only "Dashboard" — planned modules are added to navigation when implemented. `OverviewPage.jsx` from Module 1 was replaced by `DashboardPage.jsx` in the dashboard foundation (the account identity remains visible in the sidebar user chip and page greeting).
+
+**Dashboard data flow (implemented):** `DashboardPage` calls `GET /api/v1/dashboard/summary` with the Bearer token (Refresh re-fetches; a failure shows an inline error panel with Retry while keeping any previously loaded data visible). The FastAPI router delegates to `services/dashboard_service.py`, which runs user-scoped aggregate SQL (status `GROUP BY`, child-row counts, correlated count subqueries for the latest five scans, latest five active findings) and returns `DashboardSummary`. The page renders six stat cards, a CSS severity-distribution bar list, and compact recent-scans / recent-findings tables with honest empty states when lists are empty.
 
 ---
 
@@ -424,6 +434,10 @@ A complete table is published in `README.md`; `.env.example` was created in Phas
 | 13 | Client-side validation mirrors backend rules | Immediate field-level feedback without a request; backend remains authoritative and its errors are mapped back to fields | Server-only validation |
 | 14 | Generic login failures + dummy Argon2id verification for unknown emails | Prevents user enumeration through messages or obvious timing differences | Distinct "user not found" errors |
 | 15 | `DATABASE_URL` read once at import to build the engine; tests set env before importing the app | Simple, predictable; tests use an isolated temp SQLite file and never touch dev data | Per-request engines |
+| 16 | Implement the four remaining planned tables as the Phase 1 dashboard-foundation schema | Lets the dashboard aggregate real rows with SQL immediately (zero-state emerges naturally from empty tables) and validates uniqueness/FK behaviour early; services populating them arrive in Modules 2–9, with schema refinements documented if needed | Hardcoding zero responses (rejected — fake data); deferring the whole dashboard to Phase 6 (would break the Phase 1 roadmap step) |
+| 17 | Enumerations as Python `StrEnum` constants stored in plain `VARCHAR` columns (no native DB enum or CHECK constraint) | Identical DDL on SQLite and PostgreSQL; values centralized in `models/enums.py`; write-time validation stays in services | Native PostgreSQL enums (not portable to SQLite); CHECK constraints (schema churn as values evolve) |
+| 18 | Dashboard totals computed with user-scoped SQL aggregates; latest scans use correlated count subqueries; `false_positive` findings excluded from active metrics | Real, consistent numbers that never drift from stored scan counters; one round-trip set of small indexed queries; false-positive exclusion keeps the dashboard aligned with active findings | Loading ORM collections into Python (more memory); trusting `scans.urls_discovered`/`findings_count` counters (could be stale) |
+| 19 | Enable SQLite `PRAGMA foreign_keys=ON` via a SQLAlchemy `connect` event listener in `build_engine` | Makes `ON DELETE CASCADE` / `SET NULL` actually enforced on SQLite, matching PostgreSQL behaviour; verified by cascade and set-null tests | ORM-level relationship cascades only (DB still inconsistent for direct SQL/other services) |
 
 ---
 
@@ -435,6 +449,8 @@ A complete table is published in `README.md`; `.env.example` was created in Phas
 - JWT in `localStorage` is vulnerable to XSS in the frontend; no token revocation list is implemented (logout is client-side token discard).
 - ZAP integration requires a running ZAP instance; active ZAP scanning is intentionally restricted.
 - Lab mode (`ALLOW_PRIVATE_TARGETS=true`) is for local test ranges only and must be disabled for any real deployment.
+- The `scans`, `discovered_urls`, `findings`, and `scan_events` tables exist as schema foundation only: until Modules 2–9 implement scan creation and analysis services, the dashboard honestly shows zeros and empty states.
+- Dashboard "active" metrics exclude findings with `confidence = "false_positive"` by design; full finding triage endpoints (`PATCH /findings/{id}`) are still planned for a later module.
 
 ---
 
@@ -444,3 +460,4 @@ A complete table is published in `README.md`; `.env.example` was created in Phas
 |---|---|
 | 2026-12-19 | Initial architecture document created (project initiation, before Phase 1 implementation). |
 | 2026-12-19 | Module 1 implementation reflected: implemented file tree (Section 3.1), auth/token/logout behaviour, concrete configuration table with consumed-in column, new technical decisions 11–15. |
+| 2026-12-19 | Phase 1 Dashboard foundation reflected: all five ORM models and SQLite FK enforcement, dashboard service/router/UI files, `DashboardPage` replacing `OverviewPage`, dashboard data-flow notes, technical decisions 16–19, limitations updated. |

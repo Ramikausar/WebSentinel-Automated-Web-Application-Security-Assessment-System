@@ -39,17 +39,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   - `src/api/client.js` fetch wrapper with `ApiError` normalization; `src/api/auth.js` endpoint helpers.
 - Screenshots captured in `docs/screenshots/`: `01-login.png`, `02-register.png`, `03-overview.png`, `04-logout-confirm.png`.
 
+**Phase 1 – Dashboard foundation & database schema foundation**
+- Database schema foundation (SQLAlchemy 2.1 ORM models): implemented the four remaining planned tables alongside `users` — `scans` (`backend/app/models/scan.py`), `discovered_urls` with `UNIQUE(scan_id, normalized_url)` (`discovered_url.py`), `findings` (`finding.py`), `scan_events` (`scan_event.py`); enums centralized in `backend/app/models/enums.py` (`ScanStatus`, `ScanMode`, `PageType`, `Severity`, `Confidence`, `DetectionSource`, `EventLevel`); shared `utcnow()` helper in `models/base.py`; all models registered in `models/__init__.py`.
+- SQLite foreign-key enforcement: `build_engine()` registers a `connect` listener running `PRAGMA foreign_keys=ON`, so `ON DELETE CASCADE` / `ON DELETE SET NULL` actions are enforced (verified by cascade and set-null tests).
+- Dashboard API: `GET /api/v1/dashboard/summary` (Bearer-protected) with `backend/app/services/dashboard_service.py` and `backend/app/schemas/dashboard.py` — user-scoped SQL aggregates only: scan status counts, discovered-URL count, active findings by severity (`confidence != 'false_positive'`), live child-row counts for the latest 5 scans (correlated subqueries, not stored counters), and latest 5 active findings; UTC ISO-8601 `Z` datetimes; real zero-state for fresh accounts. `backend/app/api/v1/dashboard.py` registered in `main.py` (6 OpenAPI paths total).
+- Dashboard UI: `frontend/src/pages/DashboardPage.jsx` replacing `OverviewPage.jsx` as the `/` landing; six stat cards (Total scans/cancelled, In progress, Completed, Failed, URLs discovered, Active findings), severity distribution bars with counts/percentages, Recent scans and Recent findings tables with semantic badges, honest empty states, working Refresh (`AbortController` cleanup), first-load spinner, and error Alert with Retry that retains previously loaded data on failed refresh. Added `frontend/src/api/dashboard.js` and `frontend/src/components/ui/Badge.jsx`; `AppShell` nav renamed "Overview" → "Dashboard"; `Card` body padding overridable via `bodyClassName`.
+- Tests: 13 new backend tests in `backend/tests/test_dashboard.py` (auth/401, exact zero-state, totals and severity with false-positive exclusion, per-user isolation, recent-list limits/ordering/live counts/Z datetimes, only-false-positives case, all five tables created, unique URL per scan, user-delete cascade, URL-delete SET NULL, metadata table set) → total **63 passed**.
+- Screenshots: `docs/screenshots/03-dashboard.png` (populated with real API aggregates while temporary verification rows existed, removed afterwards), `docs/screenshots/05-dashboard-empty.png` (real zero-state), recaptured `docs/screenshots/04-logout-confirm.png` with Dashboard nav label.
+
 ### Changed
 - Planned lab ports updated after Docker verification: DVWA `8081 → 8082`, OWASP ZAP API `8080 → 8090` (Juice Shop remains `3000`), because host ports `8080`/`8081` are occupied by existing unrelated containers. `LAB_ALLOWED_PORTS` default now `3000,8082`. Docker daemon confirmed running.
 - `backend/requirements-dev.txt` uses `httpx2==2.18.1` instead of `httpx` (Starlette's `TestClient` recommends `httpx2`; plain `httpx` is deprecated for this purpose).
 - API, database, testing, architecture, project, progress, README, and changelog documentation updated to reflect implemented Module 1 (5 of 22 endpoints implemented; `users` table implemented; others planned).
+- Dashboard foundation: `/api/v1/dashboard/summary` now implemented (6 of 22 endpoints); all five schema tables implemented; `DashboardPage` replaces `OverviewPage` as the authenticated landing and the sidebar destination is renamed "Dashboard"; `Card`'s `bodyClassName` replaces the default `px-5 py-4` padding to support full-bleed table cards.
+- Module 1 committed and pushed by the user as `8f98a5d`; dashboard-foundation changes remain uncommitted pending user review.
 
 ### Fixed
 - Corrected `test_development_allows_builtin_dev_secret`: the test environment sets `SECRET_KEY`, which overrode the built-in default; the test now passes the dev secret explicitly and asserts the model default separately.
 - Removed the only pytest deprecation warning (Starlette `TestClient` with `httpx`) by switching to `httpx2`.
+- Dashboard test fixture bug: `make_url` in `tests/test_dashboard.py` built URLs without the target port so the duplicate-URL constraint test used two different URLs; the helper now derives scheme + netloc from the scan's `target_url` and the uniqueness test passes.
 
 ### Removed
 - Placeholder `.gitkeep` files in `backend/`, `frontend/`, and `docs/screenshots/` now that real files exist there (`docker/.gitkeep` and `scripts/.gitkeep` remain).
+- `frontend/src/pages/OverviewPage.jsx` replaced by `DashboardPage.jsx`; `docs/screenshots/03-overview.png` replaced by dashboard screenshots.
 
 ### Security
 - Documented security architecture: Argon2id password hashing, JWT bearer tokens, SSRF protections, authorization confirmation for active scans, non-destructive payload policy, evidence hygiene, secrets in `.env` only.
@@ -58,6 +70,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Documentation
 - Created all required Markdown documentation files with initial project overview, roadmap, architecture plan, and pending task status.
 - Phase 1 – Module 1 documentation sync: `PROJECT_DOCUMENTATION.md` v0.2 (implementation details, screenshot inventory, results), `ARCHITECTURE.md` (implemented file tree, auth behaviour, config table, decisions 11–15), `API_DOCUMENTATION.md` (5 endpoints implemented with actual contracts), `DATABASE_SCHEMA.md` (verified `users` DDL), `TESTING_DOCUMENTATION.md` (executed tests and UI verification), `DEVELOPMENT_LOG.md` Entry 003, `PROJECT_PROGRESS.md`, `README.md`.
+- Phase 1 – Dashboard foundation documentation sync: `PROJECT_DOCUMENTATION.md` v0.3, `ARCHITECTURE.md` (models, routes, dashboard data flow, decisions 16–19), `API_DOCUMENTATION.md` (6 of 22 endpoints, dashboard definitions and examples), `DATABASE_SCHEMA.md` v2 (all five tables with verified DDL, FK pragma, enums), `TESTING_DOCUMENTATION.md` (63 tests, dashboard UI checks, failure record), `DEVELOPMENT_LOG.md` Entry 004, `PROJECT_PROGRESS.md`, `README.md`.
 
 ---
 
@@ -66,4 +79,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 | Version | Date | Summary |
 |---|---|---|
 | (unreleased) | 2026-12-19 | Project initiation and documentation baseline. |
-| (unreleased) | 2026-12-19 | Phase 1 – Module 1: User Authentication implemented (FastAPI backend + React frontend + tests + design system); awaiting review, not committed. |
+| (unreleased) | 2026-12-19 | Phase 1 – Module 1: User Authentication implemented (backend API + React frontend + tests + design system); committed and pushed by user as `8f98a5d`. |
+| (unreleased) | 2026-12-19 | Phase 1 – Dashboard foundation: four remaining schema tables, `/api/v1/dashboard/summary`, `DashboardPage`, 63 backend tests passing; awaiting user review (uncommitted). |
